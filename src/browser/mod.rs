@@ -77,6 +77,60 @@ impl Browser {
     /// Connect to an already running chromium instance via the given URL.
     ///
     /// If the URL is a http(s) URL, it will first attempt to retrieve the Websocket URL from the `json/version` endpoint.
+    ///
+    /// A complete `ws://` or `wss://` browser WebSocket URL connects directly.
+    ///
+    /// # Hosted Chrome over TLS
+    ///
+    /// For a `wss://` endpoint, enable TLS on the same `async-tungstenite` dependency
+    /// used by chromiumoxide. With chromiumoxide 0.9 and Tokio, for example:
+    ///
+    /// ```toml
+    /// [dependencies]
+    /// chromiumoxide = "0.9.1"
+    /// async-tungstenite = { version = "0.32", features = ["tokio-native-tls"] }
+    /// futures = "0.3"
+    /// tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+    /// ```
+    ///
+    /// The chromiumoxide `native-tls` feature configures the browser binary fetcher.
+    /// The dependency above enables TLS on the CDP WebSocket. Keep the complete URL
+    /// in an environment variable because the path or query may include credentials.
+    /// The [Cloudbrowser CDP connection guide](https://cloudbrowser.tv/docs/connections)
+    /// shows how a hosted service supplies a browser-level URL.
+    ///
+    /// The handler must be polled while commands are in flight. To leave a hosted
+    /// browser running, end the handler task after your work. Calling
+    /// [`Browser::close`] requests that Chrome exit.
+    ///
+    /// ```no_run
+    /// use chromiumoxide::{browser::Browser, cdp::browser_protocol::browser::GetVersionParams};
+    /// use futures::StreamExt;
+    ///
+    /// #[tokio::main]
+    /// async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ///     let endpoint = std::env::var("CDP_WS_URL")?;
+    ///     let (browser, mut handler) = Browser::connect(endpoint)
+    ///         .await
+    ///         .map_err(|_| "Could not connect to the browser WebSocket")?;
+    ///
+    ///     let handler_task = tokio::spawn(async move {
+    ///         while let Some(result) = handler.next().await {
+    ///             if result.is_err() {
+    ///                 break;
+    ///             }
+    ///         }
+    ///     });
+    ///
+    ///     let version = browser.execute(GetVersionParams::default()).await;
+    ///     drop(browser);
+    ///     handler_task.abort();
+    ///     let _ = handler_task.await;
+    ///
+    ///     println!("{}", version.map_err(|_| "Could not read browser version")?.product);
+    ///     Ok(())
+    /// }
+    /// ```
     pub async fn connect(url: impl Into<String>) -> Result<(Self, Handler)> {
         Self::connect_with_config(url, HandlerConfig::default()).await
     }
