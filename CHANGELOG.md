@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Derive `Clone` for `Element`, `ScreenshotParams` and `ScreenshotParamsBuilder`
 
+### Fixed
+
+- Prevent `Page::goto` from timing out after a same-document navigation ([#347](https://github.com/mattsse/chromiumoxide/issues/347))
+
 ## [0.9.1] 2026-02-25
 
 ### Fixed

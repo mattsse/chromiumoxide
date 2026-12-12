@@ -55,3 +55,17 @@ async fn test_add_init_script() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_goto_same_document_fragment() {
+    test(async |browser| {
+        let page = browser.new_page("about:blank").await.unwrap();
+        let url = "about:blank#section";
+        tokio::time::timeout(std::time::Duration::from_secs(5), page.goto(url))
+            .await
+            .expect("fragment navigation should finish without a new load event")
+            .unwrap();
+        assert_eq!(page.url().await.unwrap().as_deref(), Some(url));
+    })
+    .await;
+}
