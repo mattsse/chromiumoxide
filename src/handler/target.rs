@@ -251,6 +251,9 @@ impl Target {
                 self.frame_manager.on_runtime_binding_called(ev)
             }
             CdpEvent::PageLifecycleEvent(ev) => self.frame_manager.on_page_lifecycle_event(ev),
+            CdpEvent::PageFrameStoppedLoading(ev) => {
+                self.frame_manager.on_frame_stopped_loading(ev);
+            }
             CdpEvent::PageFrameStartedLoading(ev) => {
                 self.frame_manager.on_frame_started_loading(ev);
             }
