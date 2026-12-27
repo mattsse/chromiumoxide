@@ -507,6 +507,38 @@ impl Page {
         Element::from_nodes(&self.inner, &node_ids).await
     }
 
+    /// Selects an option by value in the first element matching the CSS selector.
+    /// Fails if the selector has no match or the element is not a `<select>`.
+    ///
+    /// ```no_run
+    /// # use chromiumoxide::{Page, error::Result};
+    /// # async fn demo(page: Page) -> Result<()> {
+    /// let chosen = page.select("#fruit", "pear").await?;
+    /// assert_eq!(chosen, ["pear"]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn select(
+        &self,
+        selector: impl Into<String>,
+        value: impl AsRef<str>,
+    ) -> Result<Vec<String>> {
+        self.select_options(selector, [value]).await
+    }
+
+    /// Selects one or more options by value in the first matching element.
+    /// See [`Element::select_options`] for selection order and event behavior.
+    pub async fn select_options(
+        &self,
+        selector: impl Into<String>,
+        values: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<Vec<String>> {
+        self.find_element(selector)
+            .await?
+            .select_options(values)
+            .await
+    }
+
     /// Returns the first element in the document which matches the given xpath
     /// selector.
     ///
