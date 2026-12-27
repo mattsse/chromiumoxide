@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::io;
+use std::time::Duration;
 
 use futures::SinkExt;
 use futures::channel::mpsc::{Sender, channel, unbounded};
@@ -522,6 +523,10 @@ impl Drop for Browser {
     }
 }
 
+/// How long a process whose stderr ended may take to exit before that is
+/// reported as an input/output error.
+const EXIT_STATUS_GRACE: Duration = Duration::from_secs(1);
+
 /// Resolve devtools WebSocket URL from the provided browser process
 ///
 /// If an error occurs, it returns the browser's stderr output.
@@ -530,7 +535,7 @@ impl Drop for Browser {
 /// - [`CdpError::LaunchTimeout`]: `timeout_fut` completes, this corresponds to a timeout
 /// - [`CdpError::LaunchExit`]: the browser process exits (or is killed)
 /// - [`CdpError::LaunchIo`]: an input/output error occurs when await the process exit or reading
-///   the browser's stderr: end of stream, invalid UTF-8, other
+///   the browser's stderr: end of stream while the process goes on, invalid UTF-8, other
 async fn ws_url_from_output(
     child_process: &mut Child,
     timeout_fut: impl Future<Output = ()> + Unpin,
@@ -555,6 +560,11 @@ async fn ws_url_from_output(
                     Err(e) => return Err(CdpError::LaunchIo(e, BrowserStderr::new(stderr_bytes))),
                     Ok(byte_count) => {
                         if byte_count == 0 {
+                            // Stderr usually ends because the process does, and often a moment
+                            // before its exit status is there: report that one if it comes.
+                            if let Ok(Ok(exit_status)) = tokio::time::timeout(EXIT_STATUS_GRACE, &mut exit_status_fut).await {
+                                return Err(CdpError::LaunchExit(exit_status, BrowserStderr::new(stderr_bytes)));
+                            }
                             let e = io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected end of stream");
                             return Err(CdpError::LaunchIo(e, BrowserStderr::new(stderr_bytes)));
                         }
@@ -577,5 +587,46 @@ async fn ws_url_from_output(
                 }
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::async_process::{Command, Stdio};
+
+    /// What launching a shell that runs `script` in place of a browser fails with.
+    async fn failure_of(script: &str) -> CdpError {
+        let mut child = Command::new("sh")
+            .args(["-c", script])
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let timeout = Box::pin(tokio::time::sleep(LAUNCH_TIMEOUT_IN_TESTS));
+        ws_url_from_output(&mut child, timeout).await.unwrap_err()
+    }
+    const LAUNCH_TIMEOUT_IN_TESTS: Duration = Duration::from_secs(20);
+
+    #[tokio::test]
+    async fn exit_status_outlives_the_end_of_stderr() {
+        // Every process closes its stderr before its exit status can be read. This one takes its
+        // time in between, so the order is the same on every run.
+        let error = failure_of("echo no display >&2; exec 2>&-; sleep 0.2; exit 7").await;
+        match error {
+            CdpError::LaunchExit(status, stderr) => {
+                assert_eq!(status.code(), Some(7));
+                assert!(format!("{stderr:?}").contains("no display"), "{stderr:?}");
+            }
+            other => panic!("expected the exit status, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn process_that_only_closes_stderr_is_an_io_error() {
+        let error = failure_of("exec 2>&-; exec sleep 30").await;
+        assert!(
+            matches!(&error, CdpError::LaunchIo(e, _) if e.kind() == io::ErrorKind::UnexpectedEof),
+            "{error:?}"
+        );
     }
 }
