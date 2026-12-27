@@ -325,7 +325,11 @@ impl PageInner {
         evaluate: impl Into<CallFunctionOnParams>,
     ) -> Result<EvaluationResult> {
         let mut evaluate = evaluate.into();
-        if evaluate.execution_context_id.is_none() {
+        // A remote object already identifies the context for Runtime.callFunctionOn.
+        if evaluate.object_id.is_none()
+            && evaluate.execution_context_id.is_none()
+            && evaluate.unique_context_id.is_none()
+        {
             evaluate.execution_context_id = self.execution_context().await?;
         }
         if evaluate.await_promise.is_none() {

@@ -15,8 +15,8 @@ use chromiumoxide_cdp::cdp::browser_protocol::page::{
     CaptureScreenshotFormat, CaptureScreenshotParams, Viewport,
 };
 use chromiumoxide_cdp::cdp::js_protocol::runtime::{
-    CallFunctionOnReturns, GetPropertiesParams, PropertyDescriptor, RemoteObjectId,
-    RemoteObjectType,
+    CallArgument, CallFunctionOnParams, CallFunctionOnReturns, GetPropertiesParams,
+    PropertyDescriptor, RemoteObjectId, RemoteObjectType,
 };
 
 use crate::error::{CdpError, Result};
@@ -212,6 +212,26 @@ impl Element {
         self.call_js_fn("function() { this.focus(); }", true)
             .await?;
         Ok(self)
+    }
+
+    /// Selects a single option by value. See [`Self::select_options`] for
+    /// multiple values and event behavior.
+    pub async fn select(&self, value: impl AsRef<str>) -> Result<Vec<String>> {
+        self.select_options([value]).await
+    }
+
+    /// Replaces the selection of this `<select>` with the matching options.
+    ///
+    /// On a single-select only the first match in document order is selected.
+    /// If no options match, the selection is cleared. Dispatches bubbling
+    /// `input` and `change` events, then returns distinct selected values in
+    /// document order. Fails if the element is not a `<select>`.
+    pub async fn select_options(
+        &self,
+        values: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<Vec<String>> {
+        let call = select_options_call(self.remote_object_id.clone(), values);
+        Ok(self.tab.evaluate_function(call).await?.into_value()?)
     }
 
     /// Scrolls the element into view and uses a mouse event to move the mouse
@@ -463,6 +483,44 @@ impl Element {
     }
 }
 
+fn select_options_call(
+    element: RemoteObjectId,
+    values: impl IntoIterator<Item = impl AsRef<str>>,
+) -> CallFunctionOnParams {
+    let values = values
+        .into_iter()
+        .map(|value| serde_json::Value::from(value.as_ref()))
+        .collect();
+    CallFunctionOnParams::builder()
+        .object_id(element)
+        .function_declaration(
+            r#"function(values) {
+                if (!(this instanceof HTMLSelectElement)) {
+                    throw new TypeError("Expected a <select> element");
+                }
+                const wanted = new Set(values);
+                const selected = new Set();
+                this.selectedIndex = -1;
+                for (const option of this.options) {
+                    if (!wanted.has(option.value)) continue;
+                    option.selected = true;
+                    selected.add(option.value);
+                    if (!this.multiple) break;
+                }
+                this.dispatchEvent(new Event("input", { bubbles: true }));
+                this.dispatchEvent(new Event("change", { bubbles: true }));
+                return Array.from(selected);
+            }"#,
+        )
+        .argument(
+            CallArgument::builder()
+                .value(serde_json::Value::Array(values))
+                .build(),
+        )
+        .build()
+        .unwrap()
+}
+
 pub type AttributeValueFuture<'a> = Option<(
     String,
     Pin<Box<dyn Future<Output = Result<Option<String>>> + 'a>>,
@@ -500,5 +558,26 @@ impl<'a> Stream for AttributeStream<'a> {
             }
         }
         Poll::Pending
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_passes_values_as_data_on_the_remote_element() {
+        let id = RemoteObjectId::new("select-id");
+        let values = [
+            String::from("a'\\\"b\n"),
+            String::from("東京"),
+            String::new(),
+        ];
+        let call = select_options_call(id.clone(), &values);
+        assert_eq!(call.object_id, Some(id));
+        assert!(!call.function_declaration.contains("東京"));
+        let args = call.arguments.unwrap();
+        assert_eq!(args.len(), 1);
+        assert_eq!(args[0].value, Some(serde_json::json!(values)));
     }
 }

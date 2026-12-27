@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Page::select` and `Element::select` for selecting an option by value, with `select_options` for multiple values.
+
+### Fixed
+
+- Avoid passing a second execution context when evaluating a function on a remote object or in a unique context.
+
 ### Changed
 
 - Derive `Clone` for `Element`, `ScreenshotParams` and `ScreenshotParamsBuilder`

@@ -6,6 +6,7 @@ use futures::{FutureExt, StreamExt};
 mod basic;
 mod config;
 mod page;
+mod select;
 mod stealth;
 
 pub async fn test<T>(test: T)
