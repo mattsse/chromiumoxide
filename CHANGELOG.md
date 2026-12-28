@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Derive `Clone` for `Element`, `ScreenshotParams` and `ScreenshotParamsBuilder`
 
+### Fixed
+
+- A browser process that exits during launch is reported as `LaunchExit` with its exit status, also when its stderr ends first
+
 ## [0.9.1] 2026-02-25
 
 ### Fixed
